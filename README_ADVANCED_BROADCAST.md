@@ -15,7 +15,7 @@ This project keeps the existing Clipping Studio and adds a live graphics composi
 ## How it works
 The Live Streaming page feeds a transparent RGBA overlay canvas into FFmpeg through a raw-video pipe. A background writer thread reads the latest overlay layer configuration and composites it with Pillow. Changes to the layer configuration are therefore reflected in the running stream without restarting FFmpeg.
 
-The overlay canvas is 1280x720 and is scaled to the selected output resolution. Overlay refresh is 5 frames per second; the base stream remains 30 fps.
+The overlay canvas is 1280x720 and is scaled to the selected output resolution. Overlay refresh is 2 frames per second in the optimized build; the encoded base stream remains 30 fps. This reduces raw RGBA pipe traffic by about 60% compared with the previous 5 FPS setting. Static photo assets and fonts are cached to avoid decoding/loading them on every overlay frame.
 
 ## Deploy
 1. Replace the files in your GitHub repository with this project version.
@@ -33,11 +33,11 @@ No additional Python dependency is required; Pillow is already included in `requ
 
 ## Multi-platform streaming update
 
-The streaming dashboard now supports saved, editable RTMP destination profiles and selecting multiple saved destinations before starting a stream. FFmpeg's tee muxer sends one encoded output to the selected destinations.
+The streaming dashboard keeps RTMP destination details in the current Streamlit session and allows multiple destinations to be selected before starting a stream. FFmpeg's tee muxer sends one encoded output to the selected destinations.
 
 ### Temporary streaming accounts
 
-RTMP destination details are held only in the current Streamlit session memory. They are not encrypted to disk, are not written to a persistent profile file, and are not retained for the next visit. Add each account, press **Save Account**, add other destinations as needed, then press **Done** and select the destinations for the current live session. If the app session ends or the app restarts, enter the account details again. No `STREAM_KEY_ENCRYPTION_KEY` secret is required.
+RTMP destination details are held only in the current Streamlit session memory. They are not written to a persistent profile file and are not retained for the next visit. If the app session ends or the app restarts, enter the account details again. No `STREAM_KEY_ENCRYPTION_KEY` secret is required.
 
 ### Important architecture limitation
 

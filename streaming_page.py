@@ -5,6 +5,7 @@ import time
 import threading
 import subprocess
 import uuid
+from functools import lru_cache
 import urllib.request
 import urllib.error
 from pathlib import Path
@@ -20,7 +21,10 @@ STREAM_DIR.mkdir(exist_ok=True)
 ASSET_DIR.mkdir(exist_ok=True)
 
 CANVAS_W, CANVAS_H = 1280, 720
-OVERLAY_FPS = 5
+# Live overlays remain hot-swappable while streaming. A lower-rate transparent
+# RGBA input reduces pipe traffic and compositing work versus the old 5 FPS feed.
+OVERLAY_FPS = 2
+OVERLAY_FRAME_BYTES = CANVAS_W * CANVAS_H * 4
 LOG_PATH = STREAM_DIR / "ffmpeg_live.log"
 
 PLATFORMS = {
@@ -168,6 +172,7 @@ def _save_layers(layers):
     os.replace(tmp, STATE_PATH)
 
 
+@lru_cache(maxsize=64)
 def _font(size, bold=False):
     candidates = [
         BASE_DIR / "fonts" / ("Roboto-Bold.ttf" if bold else "Roboto-Regular.ttf"),
@@ -180,6 +185,19 @@ def _font(size, bold=False):
             except OSError:
                 pass
     return ImageFont.load_default()
+
+
+@lru_cache(maxsize=48)
+def _load_photo_cached(path_text, modified_ns, max_w, max_h, opacity):
+    """Decode/resize each logo once; the mtime key invalidates edited assets."""
+    path = Path(path_text)
+    with Image.open(path) as source:
+        image = source.convert("RGBA")
+    image.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+    if opacity < 100:
+        alpha = image.getchannel("A").point(lambda p: int(p * opacity / 100))
+        image.putalpha(alpha)
+    return image
 
 
 def _rgba(hex_color, alpha=255):
@@ -205,15 +223,14 @@ def _compose_overlay(layers):
                 path = Path(layer.get("path", ""))
                 if not path.exists():
                     continue
-                with Image.open(path) as source:
-                    image = source.convert("RGBA")
+                if not path.exists():
+                    continue
                 max_w = max(20, min(900, int(layer.get("width", 260))))
                 max_h = max(20, min(600, int(layer.get("height", 180))))
-                image.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
                 opacity = max(0, min(100, int(layer.get("opacity", 100))))
-                if opacity < 100:
-                    alpha = image.getchannel("A").point(lambda p: int(p * opacity / 100))
-                    image.putalpha(alpha)
+                image = _load_photo_cached(
+                    str(path), path.stat().st_mtime_ns, max_w, max_h, opacity
+                )
                 canvas.alpha_composite(image, (x, y))
 
             elif kind in ("text", "banner", "ticker"):
@@ -250,7 +267,7 @@ def _compose_overlay(layers):
 
 def _overlay_writer(proc, stop_event):
     """Feed complete transparent RGBA frames to FFmpeg, even when pipe writes are partial."""
-    frame_bytes = CANVAS_W * CANVAS_H * 4
+    frame_bytes = OVERLAY_FRAME_BYTES
     interval = 1.0 / OVERLAY_FPS
     try:
         while not stop_event.is_set() and proc.poll() is None:
@@ -459,7 +476,7 @@ def _render_graphics_studio():
                     pass
         _save_layers([])
         st.rerun()
-    st.caption("Overlay canvas: 1280×720 with a transparent background. Set the position and width when adding a photo/logo.")
+    st.caption("Overlay canvas: 1280×720 transparent background. Live graphics remain editable during the stream; the optimized sender refreshes at 2 FPS to reduce server workload.")
     writer = st.session_state.get("overlay_thread")
     if writer is not None and not writer.is_alive():
         st.error("Overlay sender thread stopped. Check the FFmpeg log below.")
@@ -630,8 +647,14 @@ def render_streaming_page():
         profiles = _load_profiles()
         hours = st.number_input("Stream duration (hours)", min_value=1, max_value=12, value=4, step=1)
         quality = st.selectbox("Output quality", ["1080p", "720p", "480p"])
-        profiles_quality = {"1080p": ("1920:1080", "4500k"), "720p": ("1280:720", "2500k"), "480p": ("854:480", "1200k")}
-        dims, rate = profiles_quality[quality]
+        # Practical starting bitrates for 30 FPS H.264 live output. Actual quality
+        # still depends on source quality, server CPU and destination upload capacity.
+        profiles_quality = {
+            "1080p": ("1920:1080", "6000k", "12000k"),
+            "720p": ("1280:720", "3500k", "7000k"),
+            "480p": ("854:480", "1800k", "3600k"),
+        }
+        dims, rate, buffer_rate = profiles_quality[quality]
         if st.button("▶ Start Multi-Platform Live", type="primary", use_container_width=True):
             destinations = list(profiles)
             if destinations is not None:
@@ -690,13 +713,16 @@ def render_streaming_page():
                         vf = f"scale={dims}:force_original_aspect_ratio=decrease,pad={dims}:(ow-iw)/2:(oh-ih)/2"
                         cmd = [
                             "ffmpeg", "-hide_banner", "-loglevel", "info",
+                            "-filter_complex_threads", "1",
                             *input_args,
-                            "-thread_queue_size", "64", "-f", "rawvideo", "-pix_fmt", "rgba",
+                            "-thread_queue_size", "8", "-f", "rawvideo", "-pix_fmt", "rgba",
                             "-video_size", f"{CANVAS_W}x{CANVAS_H}", "-framerate", str(OVERLAY_FPS), "-i", "pipe:0",
                             "-filter_complex", f"[0:v]{vf}[base];[1:v]scale={dims}:flags=fast_bilinear[ov];[base][ov]overlay=0:0:format=auto:shortest=0[v]",
                             "-map", "[v]", "-map", "0:a?", "-t", str(int(hours * 3600)), "-r", "30",
-                            "-c:v", "libx264", "-preset", "veryfast", "-b:v", rate, "-maxrate", rate, "-bufsize", rate,
-                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+                            "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
+                            "-threads", "2", "-b:v", rate, "-maxrate", rate, "-bufsize", buffer_rate,
+                            "-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
                             "-f", "tee", tee_target,
                         ]
                         try:
