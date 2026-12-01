@@ -211,22 +211,35 @@ def render_clipping_page():
     st.markdown("""
         <style>
             .stApp { background-color: #0e0e10; color: #f3f4f6; }
-            .block-container { padding-top: 1.2rem; }
-            .main-title { font-size: 34px; font-weight: 800; color: #ffffff; margin-bottom: 0px; letter-spacing: -0.5px; }
-            .sub-text { font-size: 14px; color: #9ca3af; margin-bottom: 18px; }
-            .opus-card { background: #17181c; border: 1px solid #26272c; border-radius: 18px; padding: 16px 18px; margin-bottom: 14px; }
+            .block-container { max-width: 1440px; padding-top: 0.8rem; }
+            .main-title { font-size: 28px; font-weight: 800; color: #ffffff; margin-bottom: 0px; letter-spacing: -0.5px; }
+            .sub-text { font-size: 13px; color: #9ca3af; margin-bottom: 8px; }
+            .opus-card { background: #17181c; border: 1px solid #26272c; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
             .opus-card h4 { color: #ffffff; margin: 0 0 4px 0; font-size: 16px; }
             .opus-card p { color: #9ca3af; margin: 0; font-size: 13px; }
-            .recipe-card { background: #1d1e23; border: 1px solid #2a2b31; border-radius: 16px; padding: 12px 14px; min-height: 92px; margin-bottom: 8px; }
+            .panel-card { background: #17181c; border: 1px solid #26272c; border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
+            .panel-card h4 { color: #ffffff; margin: 0 0 4px 0; font-size: 16px; }
+            .panel-card p { color: #9ca3af; margin: 0; font-size: 13px; }
+            .mini-label { font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #9ca3af; margin: 0 0 4px 0; }
+            .recipe-card { background: #1d1e23; border: 1px solid #2a2b31; border-radius: 14px; padding: 12px 14px; min-height: 92px; margin-bottom: 8px; }
             .recipe-card h5 { color: #ffffff; margin: 0 0 4px 0; font-size: 14px; }
             .recipe-card p { color: #9ca3af; margin: 0; font-size: 12px; line-height: 1.35; }
-            .summary-row { display: flex; justify-content: space-between; gap: 12px; color: #d1d5db; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #26272c; }
+            .summary-row { display: flex; justify-content: space-between; gap: 12px; color: #d1d5db; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #26272c; }
             .summary-row b { color: #ffffff; font-weight: 600; text-align: right; }
-            div.stButton > button { border-radius: 12px; font-weight: 650; }
+            .summary-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+            .summary-grid .summary-row:last-child { border-bottom: none; }
+            div.stButton > button { border-radius: 12px; font-weight: 650; background: #17181c; color: #f3f4f6; border: 1px solid #2a2b31; }
             div.stButton > button[kind="primary"] { background-color: #facc15; color: #111827; border: none; }
-            [data-testid="stFileUploaderDropzone"] { border: 1.5px dashed #3f4046; border-radius: 16px; background: #17181c; }
-            [data-testid="stExpander"] { background: #17181c; border: 1px solid #26272c; border-radius: 16px; }
-            hr { border-color: #26272c; }
+            [data-testid="stFileUploaderDropzone"] { border: 1.5px dashed #3f4046; border-radius: 14px; background: #17181c; }
+            [data-testid="stExpander"] { background: #17181c; border: 1px solid #26272c; border-radius: 14px; }
+            hr { border-color: #26272c; margin: 0.4rem 0; }
+            [data-testid="stVerticalBlock"] { gap: 0.55rem; }
+            /* Settings tabs as pills; selectors are defensive (no-op if DOM differs). */
+            [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 6px; flex-wrap: wrap; }
+            [data-testid="stTabs"] [data-baseweb="tab"] { background: #17181c; border: 1px solid #26272c; border-radius: 999px; padding: 4px 14px; color: #d1d5db; }
+            [data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] { background: #facc15; color: #111827; border-color: #facc15; }
+            [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background-color: transparent; }
+            [data-testid="stTabs"] [data-baseweb="tab-border"] { background-color: transparent; }
             /* Preview/gallery sirf reference hai — display hamesha screen ke andar rahe,
                chahe format 9:16 ho, 16:9 ho ya 1:1. Asal render size is se change nahi hota. */
             [data-testid="stImage"] img { max-height: 62vh; object-fit: contain; }
@@ -398,13 +411,21 @@ def render_clipping_page():
         st.caption("Note: brand kits sirf is session ke liye save hotay hain — page band karne par khatam ho jayenge.")
 
     # --- MAIN LAYOUT SPLIT ---
-    col_left, col_right = st.columns([1.4, 1.0], gap="large")
+    col_left, col_right = st.columns([1.15, 1.0], gap="large")
 
     with col_right:
-        # --- 1. OUTPUT FORMAT SECTION ---
+        # --- 1. SUMMARY + CREATE SLOT ---
+        # The container renders HERE (top of the right column, no scrolling to
+        # reach Create), but it is filled AFTER the left column block, because
+        # the Summary shows clip_mode, which the Clipping Mode widgets in the
+        # left column assign. render_clicked is still assigned before the
+        # render block that consumes it, and there is exactly one such button.
+        summary_slot = st.container()
+
+        # --- 2. OUTPUT FORMAT SECTION ---
         fmt_col1, fmt_col2 = st.columns([1.2, 2.8])
         with fmt_col1:
-            st.markdown("<h4 style='padding-top: 5px;'>Output Format</h4>", unsafe_allow_html=True)
+            st.markdown('<p class="mini-label" style="padding-top: 6px;">Output Format</p>', unsafe_allow_html=True)
         with fmt_col2:
             _fmt_options = ["9:16 Vertical", "16:9 Landscape", "1:1 Square"]
             output_format = st.radio(
@@ -430,23 +451,19 @@ def render_clipping_page():
             crop_filter = "crop=min(iw\\,ih):min(iw\\,ih)"
             preview_scale_w, preview_scale_h = 350, 350
 
-        st.markdown("---")
-
-        # --- 2. RECIPE SETTINGS PANEL (collapsible, every toggle wired) ---
-        if st.button("⚙️ Recipe settings" + (" ▾" if st.session_state.show_recipe_settings else " ▸"),
-                     key="recipe_settings_btn", use_container_width=True):
-            st.session_state.show_recipe_settings = not st.session_state.show_recipe_settings
-            st.rerun()
-
-        # Defaults used if the panel is collapsed (plain session keys hold state).
+        # --- 3. SETTINGS TABS (always visible; plain session keys hold state) ---
+        # Defaults first so every local below is assigned on every run; the tab
+        # widgets then overwrite them from the opt_* session keys.
         enable_subs = st.session_state.opt_captions
         style_preset = st.session_state.style_preset_choice
         caption_align = "Bottom (Safe Zone)"
         words_per_line = 2
         clip_min_len, clip_max_len, clip_target_len = CLIP_LENGTH_MAP[st.session_state.opt_clip_length]
 
-        if st.session_state.show_recipe_settings:
-            st.markdown("#### Essentials")
+        tab_clip, tab_cap, tab_sound, tab_look, tab_tr = st.tabs(
+            ["✂️ Clipping", "💬 Captions", "🔊 Sound", "✨ Look", "🌐 Translate"])
+
+        with tab_clip:
             st.session_state.opt_clipping = st.checkbox(
                 "Clipping (AI clip selection)", value=st.session_state.opt_clipping, key=f"tg_clipping_{sv}",
                 help="Off ho to sirf Manual mode milega; On ho to Auto-Split AI bhi available hoga.")
@@ -461,7 +478,7 @@ def render_clipping_page():
                 key=f"moments_{sv}",
                 help="AI mode mein sirf wohi segments rank honge jin ke transcript mein ye words hon (agar koi match mile).")
 
-            st.markdown("##### Subtitle")
+        with tab_cap:
             enable_subs = st.checkbox("Add AI Subtitles to Video?", value=st.session_state.opt_captions, key=f"tg_captions_{sv}")
             st.session_state.opt_captions = enable_subs
 
@@ -499,15 +516,10 @@ def render_clipping_page():
                     "Headline style", _hs_options,
                     index=_hs_options.index(st.session_state.opt_hook_style),
                     key=f"hs_{sv}")
-            st.session_state.opt_motion = st.checkbox(
-                "Motion graphics", value=st.session_state.opt_motion, key=f"tg_motion_{sv}",
-                help="On karne par Style effect default '3D Zoom Pro' (animated pan/zoom) ho jata hai.")
-            if st.session_state.opt_motion and st.session_state.style_effect_choice == "None":
-                st.session_state.style_effect_choice = "3D Zoom Pro"
             st.session_state.opt_emojis = st.checkbox(
                 "AI Emojis (captions mein keyword par emoji)", value=st.session_state.opt_emojis, key=f"tg_emojis_{sv}")
 
-            st.markdown("#### Sound sharp")
+        with tab_sound:
             st.session_state.opt_cleanup = st.checkbox(
                 "Speech cleanup — remove pause & filler words", value=st.session_state.opt_cleanup, key=f"tg_cleanup_{sv}")
             st.session_state.opt_enhance = st.checkbox(
@@ -515,7 +527,31 @@ def render_clipping_page():
             st.session_state.opt_sfx = st.checkbox(
                 "Auto SFX (whoosh at start + pop at hook end)", value=st.session_state.opt_sfx, key=f"tg_sfx_{sv}")
 
-            st.markdown("#### Look good")
+            # Background music controls (moved here from the old expander).
+            enable_bg_music = st.checkbox("Add Background Music Track?", value=False)
+            bg_music_file = None
+            if enable_bg_music:
+                uploaded_music = st.file_uploader("Upload Background MP3 Audio File", type=["mp3", "wav"])
+                if uploaded_music is not None:
+                    with open(bg_music_path, "wb") as f:
+                        f.write(uploaded_music.getbuffer())
+                    st.success("Background Music Loaded!")
+                    bg_music_file = bg_music_path
+
+                ac1, ac2 = st.columns(2)
+                with ac1:
+                    orig_vol_pct = st.slider("Original Voice Volume (%)", min_value=0, max_value=200, value=100, step=5)
+                    orig_vol = orig_vol_pct / 100.0
+                with ac2:
+                    bg_vol_pct = st.slider("Background Music Volume (%)", min_value=0, max_value=100, value=15, step=1)
+                    bg_vol = bg_vol_pct / 100.0
+
+        with tab_look:
+            st.session_state.opt_motion = st.checkbox(
+                "Motion graphics", value=st.session_state.opt_motion, key=f"tg_motion_{sv}",
+                help="On karne par Style effect default '3D Zoom Pro' (animated pan/zoom) ho jata hai.")
+            if st.session_state.opt_motion and st.session_state.style_effect_choice == "None":
+                st.session_state.style_effect_choice = "3D Zoom Pro"
             st.session_state.opt_zoom = st.checkbox(
                 "Auto Zoom (punch-in on the speaker)", value=st.session_state.opt_zoom, key=f"tg_zoom_{sv}")
             st.session_state.opt_transitions = st.checkbox(
@@ -525,47 +561,7 @@ def render_clipping_page():
             st.session_state.opt_upscale = st.checkbox(
                 "Upscale (extra scale + sharpen step)", value=st.session_state.opt_upscale, key=f"tg_upscale_{sv}")
 
-            st.markdown("#### Translate")
-            st.session_state.opt_translate = st.checkbox(
-                "Caption translation (Whisper translate)", value=st.session_state.opt_translate, key=f"tg_translate_{sv}")
-            st.caption("Note: Whisper translate hamesha English output deta hai.")
-            st.checkbox("Voice dubbing", value=False, disabled=True, key=f"tg_dub_{sv}")
-            st.caption("Not available in the free version (needs a paid TTS service).")
-
-        subtitle_config = get_subtitle_preset_config(style_preset)
-        font_choice = subtitle_config["font"]
-        font_size = subtitle_config["size"]
-
-        st.markdown("---")
-
-        # --- 3. CLIPPING MODE ---
-        st.markdown("### Clipping Mode")
-        if st.session_state.opt_clipping:
-            clip_mode = st.selectbox("Clipping Mode", ["Manual", "Auto-Split AI"], label_visibility="collapsed")
-        else:
-            clip_mode = "Manual"
-            st.caption("Clipping toggle off hai — sirf Manual mode available hai.")
-
-        clip_ranges = []
-        if clip_mode == "Manual":
-            num_clips = st.number_input("Short Clips Quantity", min_value=1, max_value=10, value=1)
-            _manual_default = "28" if st.session_state.opt_clip_length == "Auto (0-3m)" else str(clip_target_len)
-            for i in range(int(num_clips)):
-                c1, c2 = st.columns(2)
-                with c1:
-                    s_start = st.text_input(f"Clip {i+1} Start (s)", value=str(i*30), key=f"start_{i}")
-                with c2:
-                    s_dur = st.text_input(f"Clip {i+1} Duration", value=_manual_default, key=f"dur_{i}_{sv}")
-                clip_ranges.append((s_start, s_dur))
-        else:
-            target_clip_len = clip_target_len
-            max_auto_clips = st.selectbox("Number of AI Shorts", [3, 5, 10], index=0)
-            st.info(f"AI transcript analysis se {st.session_state.opt_clip_length} range ke high-potential, non-duplicate moments select karega.")
-
-        st.markdown("---")
-
-        # --- 4. VIDEO & AUDIO SETTINGS ---
-        with st.expander("🎥 Video Filters & 🎵 Audio Settings"):
+            # Video filter controls (moved here from the old expander).
             filter_category = st.selectbox("Filter Category", [
                 "High Quality & Aesthetic Filters (For Face & Body)",
                 "🎬 Cinematic & Vibe Filters (For Travel & Vlogs)",
@@ -599,56 +595,22 @@ def render_clipping_page():
                 st.session_state.reset_trigger += 1
                 st.rerun()
 
-            enable_bg_music = st.checkbox("Add Background Music Track?", value=False)
-            bg_music_file = None
-            if enable_bg_music:
-                uploaded_music = st.file_uploader("Upload Background MP3 Audio File", type=["mp3", "wav"])
-                if uploaded_music is not None:
-                    with open(bg_music_path, "wb") as f:
-                        f.write(uploaded_music.getbuffer())
-                    st.success("Background Music Loaded!")
-                    bg_music_file = bg_music_path
+        with tab_tr:
+            st.session_state.opt_translate = st.checkbox(
+                "Caption translation (Whisper translate)", value=st.session_state.opt_translate, key=f"tg_translate_{sv}")
+            st.caption("Note: Whisper translate hamesha English output deta hai.")
+            st.checkbox("Voice dubbing", value=False, disabled=True, key=f"tg_dub_{sv}")
+            st.caption("Not available in the free version (needs a paid TTS service).")
 
-                ac1, ac2 = st.columns(2)
-                with ac1:
-                    orig_vol_pct = st.slider("Original Voice Volume (%)", min_value=0, max_value=200, value=100, step=5)
-                    orig_vol = orig_vol_pct / 100.0
-                with ac2:
-                    bg_vol_pct = st.slider("Background Music Volume (%)", min_value=0, max_value=100, value=15, step=1)
-                    bg_vol = bg_vol_pct / 100.0
+        subtitle_config = get_subtitle_preset_config(style_preset)
+        font_choice = subtitle_config["font"]
+        font_size = subtitle_config["size"]
 
-        # --- 5. SUMMARY PANEL (Opus-style, right column) ---
-        st.markdown("---")
-        st.markdown("### Summary")
-        _onoff = lambda v: "On" if v else "Off"
-        st.markdown(
-            f'''<div class="opus-card">
-            <div class="summary-row"><span>Output format</span><b>{output_format}</b></div>
-            <div class="summary-row"><span>Recipe</span><b>{st.session_state.recipe}</b></div>
-            <div class="summary-row"><span>Brand kit</span><b>{st.session_state.brand_kit}</b></div>
-            <div class="summary-row"><span>Captions</span><b>{style_preset if enable_subs else "Off"}</b></div>
-            <div class="summary-row"><span>Clipping mode</span><b>{clip_mode}</b></div>
-            <div class="summary-row"><span>Clip length</span><b>{st.session_state.opt_clip_length}</b></div>
-            <div class="summary-row"><span>Auto hook</span><b>{_onoff(st.session_state.opt_auto_hook)}</b></div>
-            <div class="summary-row"><span>Motion graphics</span><b>{_onoff(st.session_state.opt_motion)}</b></div>
-            <div class="summary-row"><span>AI Emojis</span><b>{_onoff(st.session_state.opt_emojis)}</b></div>
-            <div class="summary-row"><span>Speech cleanup</span><b>{_onoff(st.session_state.opt_cleanup)}</b></div>
-            <div class="summary-row"><span>Enhance audio</span><b>{_onoff(st.session_state.opt_enhance)}</b></div>
-            <div class="summary-row"><span>Auto SFX</span><b>{_onoff(st.session_state.opt_sfx)}</b></div>
-            <div class="summary-row"><span>Auto Zoom</span><b>{_onoff(st.session_state.opt_zoom)}</b></div>
-            <div class="summary-row"><span>Auto transitions</span><b>{_onoff(st.session_state.opt_transitions)}</b></div>
-            <div class="summary-row"><span>Color correction</span><b>{_onoff(st.session_state.opt_color)}</b></div>
-            <div class="summary-row"><span>Upscale</span><b>{_onoff(st.session_state.opt_upscale)}</b></div>
-            <div class="summary-row"><span>Caption translation</span><b>{_onoff(st.session_state.opt_translate)}</b></div>
-            </div>''',
-            unsafe_allow_html=True,
-        )
-        render_clicked = st.button("🚀 Create — Render Shorts Batch Now", type="primary", use_container_width=True)
-        st.caption("By continuing, you confirm you have rights to use this video.")
+
 
     with col_left:
         if not os.path.exists(video_path):
-            st.markdown('<div class="opus-card"><h4>📥 Add your video</h4><p>Drop a link or upload a file — YouTube, Facebook, Instagram and more.</p></div>', unsafe_allow_html=True)
+            st.markdown('<div class="panel-card"><h4>📥 Add your video</h4><p>Drop a link or upload a file — YouTube, Facebook, Instagram and more.</p></div>', unsafe_allow_html=True)
             option = st.radio("Input Method:", ("Upload MP4 File", "Paste URL (YouTube / FB / Insta)"))
 
             if option == "Paste URL (YouTube / FB / Insta)":
@@ -838,6 +800,68 @@ def render_clipping_page():
                 st.success("ZIP file Ready to Download")
             else:
                 st.info("Render 1 or more clips")
+
+        # --- CLIPPING MODE (with the video, in the left column; rendered on
+        # every run, whether or not a video is loaded) ---
+        st.markdown("### Clipping Mode")
+        if st.session_state.opt_clipping:
+            clip_mode = st.selectbox("Clipping Mode", ["Manual", "Auto-Split AI"], label_visibility="collapsed")
+        else:
+            clip_mode = "Manual"
+            st.caption("Clipping toggle off hai — sirf Manual mode available hai.")
+
+        clip_ranges = []
+        if clip_mode == "Manual":
+            num_clips = st.number_input("Short Clips Quantity", min_value=1, max_value=10, value=1)
+            _manual_default = "28" if st.session_state.opt_clip_length == "Auto (0-3m)" else str(clip_target_len)
+            for i in range(int(num_clips)):
+                c1, c2 = st.columns(2)
+                with c1:
+                    s_start = st.text_input(f"Clip {i+1} Start (s)", value=str(i*30), key=f"start_{i}")
+                with c2:
+                    s_dur = st.text_input(f"Clip {i+1} Duration", value=_manual_default, key=f"dur_{i}_{sv}")
+                clip_ranges.append((s_start, s_dur))
+        else:
+            target_clip_len = clip_target_len
+            max_auto_clips = st.selectbox("Number of AI Shorts", [3, 5, 10], index=0)
+            st.info(f"AI transcript analysis se {st.session_state.opt_clip_length} range ke high-potential, non-duplicate moments select karega.")
+
+    # --- SUMMARY + CREATE (fills summary_slot at the top of the right column;
+    # placed here so clip_mode, assigned just above, is available — and still
+    # before the render block that consumes render_clicked) ---
+    with summary_slot:
+        st.markdown('<p class="mini-label">Summary</p>', unsafe_allow_html=True)
+        _onoff = lambda v: "On" if v else "Off"
+        st.markdown(
+            f'''<div class="panel-card">
+            <div class="summary-row"><span>Output format</span><b>{output_format}</b></div>
+            <div class="summary-row"><span>Recipe</span><b>{st.session_state.recipe}</b></div>
+            <div class="summary-row"><span>Brand kit</span><b>{st.session_state.brand_kit}</b></div>
+            <div class="summary-row"><span>Captions</span><b>{style_preset if enable_subs else "Off"}</b></div>
+            <div class="summary-row"><span>Clipping mode</span><b>{clip_mode}</b></div>
+            <div class="summary-row"><span>Clip length</span><b>{st.session_state.opt_clip_length}</b></div>
+            <div class="summary-grid">
+            <div>
+            <div class="summary-row"><span>Auto hook</span><b>{_onoff(st.session_state.opt_auto_hook)}</b></div>
+            <div class="summary-row"><span>Motion graphics</span><b>{_onoff(st.session_state.opt_motion)}</b></div>
+            <div class="summary-row"><span>AI Emojis</span><b>{_onoff(st.session_state.opt_emojis)}</b></div>
+            <div class="summary-row"><span>Speech cleanup</span><b>{_onoff(st.session_state.opt_cleanup)}</b></div>
+            <div class="summary-row"><span>Enhance audio</span><b>{_onoff(st.session_state.opt_enhance)}</b></div>
+            <div class="summary-row"><span>Auto SFX</span><b>{_onoff(st.session_state.opt_sfx)}</b></div>
+            </div>
+            <div>
+            <div class="summary-row"><span>Auto Zoom</span><b>{_onoff(st.session_state.opt_zoom)}</b></div>
+            <div class="summary-row"><span>Auto transitions</span><b>{_onoff(st.session_state.opt_transitions)}</b></div>
+            <div class="summary-row"><span>Color correction</span><b>{_onoff(st.session_state.opt_color)}</b></div>
+            <div class="summary-row"><span>Upscale</span><b>{_onoff(st.session_state.opt_upscale)}</b></div>
+            <div class="summary-row"><span>Caption translation</span><b>{_onoff(st.session_state.opt_translate)}</b></div>
+            </div>
+            </div>
+            </div>''',
+            unsafe_allow_html=True,
+        )
+        render_clicked = st.button("🚀 Create — Render Shorts Batch Now", type="primary", use_container_width=True)
+        st.caption("By continuing, you confirm you have rights to use this video.")
 
     # --- RENDERING & EXPORT GALLERY ---
     if os.path.exists(video_path) and render_clicked:
