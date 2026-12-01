@@ -1,3 +1,11 @@
 
 [server]
 maxUploadSize = 2048
+
+[theme]
+base = "dark"
+primaryColor = "#FACC15"
+backgroundColor = "#0E0E10"
+secondaryBackgroundColor = "#17181C"
+textColor = "#F3F4F6"
+font = "sans serif"

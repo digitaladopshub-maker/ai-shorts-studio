@@ -4,6 +4,7 @@ import subprocess
 import sys
 import os
 import shutil
+import tempfile
 import textwrap
 import cv2
 import zipfile
@@ -22,9 +23,23 @@ def render_clipping_page():
 
     st.markdown("""
         <style>
-            .main-title { font-size: 26px; font-weight: 700; color: #111827; margin-bottom: 0px; }
-            .sub-text { font-size: 13px; color: #6b7280; margin-bottom: 15px; }
-            div.stButton > button:first-child { border-radius: 8px; font-weight: 600; }
+            .stApp { background-color: #0e0e10; color: #f3f4f6; }
+            .block-container { padding-top: 1.2rem; }
+            .main-title { font-size: 34px; font-weight: 800; color: #ffffff; margin-bottom: 0px; letter-spacing: -0.5px; }
+            .sub-text { font-size: 14px; color: #9ca3af; margin-bottom: 18px; }
+            .opus-card { background: #17181c; border: 1px solid #26272c; border-radius: 18px; padding: 16px 18px; margin-bottom: 14px; }
+            .opus-card h4 { color: #ffffff; margin: 0 0 4px 0; font-size: 16px; }
+            .opus-card p { color: #9ca3af; margin: 0; font-size: 13px; }
+            .recipe-card { background: #1d1e23; border: 1px solid #2a2b31; border-radius: 16px; padding: 12px 14px; min-height: 92px; margin-bottom: 8px; }
+            .recipe-card h5 { color: #ffffff; margin: 0 0 4px 0; font-size: 14px; }
+            .recipe-card p { color: #9ca3af; margin: 0; font-size: 12px; line-height: 1.35; }
+            .summary-row { display: flex; justify-content: space-between; gap: 12px; color: #d1d5db; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #26272c; }
+            .summary-row b { color: #ffffff; font-weight: 600; text-align: right; }
+            div.stButton > button { border-radius: 12px; font-weight: 650; }
+            div.stButton > button[kind="primary"] { background-color: #facc15; color: #111827; border: none; }
+            [data-testid="stFileUploaderDropzone"] { border: 1.5px dashed #3f4046; border-radius: 16px; background: #17181c; }
+            [data-testid="stExpander"] { background: #17181c; border: 1px solid #26272c; border-radius: 16px; }
+            hr { border-color: #26272c; }
         </style>
     """, unsafe_allow_html=True)
 
@@ -45,6 +60,12 @@ def render_clipping_page():
 
     if 'podcast_mode' not in st.session_state:
         st.session_state.podcast_mode = False
+
+    if 'recipe' not in st.session_state:
+        st.session_state.recipe = "Clip long video"
+
+    if 'brand_kit' not in st.session_state:
+        st.session_state.brand_kit = "No brand kit"
 
     DOWNLOAD_DIR = "downloads"
     if not os.path.exists(DOWNLOAD_DIR):
@@ -69,8 +90,46 @@ def render_clipping_page():
 
 
     # --- HEADER SECTION ---
-    st.markdown('<p class="main-title">AI Clipping</p>', unsafe_allow_html=True)
+    st.markdown('<p class="main-title">🎬 AI Clipping Studio</p>', unsafe_allow_html=True)
     st.markdown('<p class="sub-text">Transform your long video into multiple highlight reels—in just one click!</p>', unsafe_allow_html=True)
+
+    # --- EXPLORE RECIPES (preset selector, display + sensible defaults) ---
+    st.markdown("#### Explore Recipes. Reuse anytime.")
+    recipe_options = [
+        "Clip long video", "Clip gaming streams", "Auto-edit talking videos",
+        "Captions", "Reframe", "Social edits",
+    ]
+    recipe_descriptions = {
+        "Clip long video": "AI finds the hooks and best moments, and turns them into viral shorts.",
+        "Clip gaming streams": "AI finds the clutch plays and reactions. Facecam on top, game below.",
+        "Auto-edit talking videos": "Turn raw footage into a ready-to-post video with captions and viral hooks.",
+        "Captions": "Add eye-catching animated captions in 1 click.",
+        "Reframe": "AI auto reframes any video to fit every social platform. No manual cropping.",
+        "Social edits": "Add viral hooks and motion graphics to hold attention.",
+    }
+    recipe_cols = st.columns(3, gap="medium")
+    for r_idx, r_name in enumerate(recipe_options):
+        with recipe_cols[r_idx % 3]:
+            st.markdown(
+                f'<div class="recipe-card"><h5>{r_name}</h5><p>{recipe_descriptions[r_name]}</p></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                "✅ Selected" if st.session_state.recipe == r_name else "Use recipe",
+                key=f"recipe_btn_{r_idx}",
+                use_container_width=True,
+            ):
+                st.session_state.recipe = r_name
+                st.rerun()
+
+    # --- RECIPE + BRAND KIT CARDS ---
+    rb_col1, rb_col2 = st.columns(2, gap="large")
+    with rb_col1:
+        st.markdown('<div class="opus-card"><h4>🧩 Recipe</h4><p>Your recipe sets which edits run.</p></div>', unsafe_allow_html=True)
+        st.selectbox("Recipe", recipe_options, key="recipe")
+    with rb_col2:
+        st.markdown('<div class="opus-card"><h4>🎨 Brand kit</h4><p>Your brand kit sets the look — logo, intro, outro and caption style. (Phase 1: display only)</p></div>', unsafe_allow_html=True)
+        st.selectbox("Brand kit", ["No brand kit", "My Brand Kit (coming in Phase 2)"], key="brand_kit")
 
     # --- MAIN LAYOUT SPLIT ---
     col_left, col_right = st.columns([1.4, 1.0], gap="large")
@@ -197,15 +256,39 @@ def render_clipping_page():
                     bg_vol_pct = st.slider("Background Music Volume (%)", min_value=0, max_value=100, value=15, step=1)
                     bg_vol = bg_vol_pct / 100.0
 
-        render_clicked = st.button("🚀 Render Shorts Batch Now", type="primary", use_container_width=True)
+        # --- 5. SUMMARY PANEL (Opus-style, right column) ---
+        st.markdown("---")
+        st.markdown("### Summary")
+        st.markdown(
+            f'''<div class="opus-card">
+            <div class="summary-row"><span>Output format</span><b>{output_format}</b></div>
+            <div class="summary-row"><span>Recipe</span><b>{st.session_state.recipe}</b></div>
+            <div class="summary-row"><span>Brand kit</span><b>{st.session_state.brand_kit}</b></div>
+            <div class="summary-row"><span>Captions</span><b>{style_preset if enable_subs else "Off"}</b></div>
+            <div class="summary-row"><span>Clipping mode</span><b>{clip_mode}</b></div>
+            </div>''',
+            unsafe_allow_html=True,
+        )
+        render_clicked = st.button("🚀 Create — Render Shorts Batch Now", type="primary", use_container_width=True)
+        st.caption("By continuing, you confirm you have rights to use this video.")
 
     with col_left:
         if not os.path.exists(video_path):
-            st.markdown("### 📥 Media Input")
+            st.markdown('<div class="opus-card"><h4>📥 Add your video</h4><p>Drop a link or upload a file — YouTube, Facebook, Instagram and more.</p></div>', unsafe_allow_html=True)
             option = st.radio("Input Method:", ("Upload MP4 File", "Paste URL (YouTube / FB / Insta)"))
 
             if option == "Paste URL (YouTube / FB / Insta)":
                 video_url = st.text_input("Video URL Paste Karein:")
+                cookies_upload = st.file_uploader(
+                    "Optional: YouTube cookies.txt (sirf tab jab YouTube block kare — file sirf is session ke liye temp save hoti hai, GitHub par commit nahi hoti)",
+                    type=["txt"],
+                    key="yt_cookies_upload",
+                )
+                cookies_file = None
+                if cookies_upload is not None:
+                    cookies_file = os.path.join(tempfile.gettempdir(), "yt_cookies.txt")
+                    with open(cookies_file, "wb") as cf:
+                        cf.write(cookies_upload.getbuffer())
                 if video_url and st.button("Fetch & Download Video"):
                     with st.spinner("Downloading Video (Please wait)..."):
                         if os.path.exists(video_path):
@@ -218,31 +301,27 @@ def render_clipping_page():
                         if not deno_runtime:
                             st.error("YouTube downloader runtime missing. Please check that requirements.txt installed the deno package.")
                         else:
+                            # Phase 1 downloader v2: for YouTube URLs this tries a
+                            # chain of free player clients (default, web_safari, tv,
+                            # ios, android, web_embedded, mweb) internally, uses the
+                            # optional cookies.txt when provided, and returns the
+                            # combined error output if every attempt fails.
                             result = download_video_from_url(
-                                video_url, video_path, deno_runtime, fallback=False
+                                video_url, video_path, deno_runtime,
+                                fallback=False, cookies_file=cookies_file
                             )
 
                             if result.returncode == 0 and os.path.exists(video_path) and os.path.getsize(video_path) > 0:
                                 st.success("Video Successfully Downloaded & Saved!")
                                 st.rerun()
                             else:
-                                # Retry with YouTube's web_safari player client. Keep
-                                # the same Deno runtime and bundled EJS solver.
-                                fallback_result = download_video_from_url(
-                                    video_url, video_path, deno_runtime, fallback=True
-                                )
-                                if fallback_result.returncode == 0 and os.path.exists(video_path) and os.path.getsize(video_path) > 0:
-                                    st.success("Video Downloaded via Fallback & Saved!")
-                                    st.rerun()
-                                else:
-                                    st.error("Download failed! Detailed Error:")
-                                    error_text = (
-                                        (fallback_result.stderr or "") + "\n" +
-                                        (fallback_result.stdout or "") + "\n" +
-                                        (result.stderr or "") + "\n" +
-                                        (result.stdout or "")
-                                    ).strip() or "Unknown error occurred during download."
-                                    st.code(error_text[-2400:])
+                                st.error("Download failed! Detailed Error:")
+                                error_text = (
+                                    (result.stderr or "") + "\n" +
+                                    (result.stdout or "")
+                                ).strip() or "Unknown error occurred during download."
+                                st.code(error_text[-2400:])
+                                st.info("Tip: Agar YouTube 'Sign in to confirm you are not a bot' jaisa error de raha hai, to upar wale optional box mein apni YouTube cookies.txt file upload karke dobara try karein — ye bilkul free hai aur file sirf is session ke liye rehti hai.")
 
             elif option == "Upload MP4 File":
                 uploaded_file = st.file_uploader("Upload MP4 File", type=["mp4"])
