@@ -227,6 +227,10 @@ def render_clipping_page():
             [data-testid="stFileUploaderDropzone"] { border: 1.5px dashed #3f4046; border-radius: 16px; background: #17181c; }
             [data-testid="stExpander"] { background: #17181c; border: 1px solid #26272c; border-radius: 16px; }
             hr { border-color: #26272c; }
+            /* Preview/gallery sirf reference hai — display hamesha screen ke andar rahe,
+               chahe format 9:16 ho, 16:9 ho ya 1:1. Asal render size is se change nahi hota. */
+            [data-testid="stImage"] img { max-height: 62vh; object-fit: contain; }
+            [data-testid="stVideo"] video { max-height: 62vh; object-fit: contain; background: #000; }
         </style>
     """, unsafe_allow_html=True)
 
@@ -648,7 +652,16 @@ def render_clipping_page():
             option = st.radio("Input Method:", ("Upload MP4 File", "Paste URL (YouTube / FB / Insta)"))
 
             if option == "Paste URL (YouTube / FB / Insta)":
-                video_url = st.text_input("Video URL Paste Karein:")
+                def _request_url_fetch():
+                    st.session_state.url_fetch_requested = True
+
+                video_url = st.text_input(
+                    "Video URL Paste Karein:",
+                    key="video_url_input",
+                    on_change=_request_url_fetch,
+                    placeholder="Link paste karke Enter dabayein — download khud start ho jayega",
+                )
+                st.caption("Ek hi action: URL paste karein aur Enter dabayein, fetch khud start ho jayegi — alag Fetch button ki zaroorat nahi. Agar cookies.txt lagani hai to pehle neeche woh upload karein, phir URL paste karein.")
                 cookies_upload = st.file_uploader(
                     "Optional: YouTube cookies.txt (sirf tab jab YouTube block kare — file sirf is session ke liye temp save hoti hai, GitHub par commit nahi hoti)",
                     type=["txt"],
@@ -659,7 +672,7 @@ def render_clipping_page():
                     cookies_file = os.path.join(tempfile.gettempdir(), "yt_cookies.txt")
                     with open(cookies_file, "wb") as cf:
                         cf.write(cookies_upload.getbuffer())
-                if video_url and st.button("Fetch & Download Video"):
+                if video_url and st.session_state.pop("url_fetch_requested", False):
                     with st.spinner("Downloading Video (Please wait)..."):
                         if os.path.exists(video_path):
                             os.remove(video_path)
@@ -781,7 +794,10 @@ def render_clipping_page():
                         anchor="mm", align="center", stroke_width=max(1, int(subtitle_config["outline_width"] * (preview_scale_h / scale_h) * 2.2)), stroke_fill=outline_color
                     )
 
-                st.image(img, use_container_width=True, caption=f"Live Preview | {output_format}")
+                # Display sirf ek reference hai: height 520px par cap karke aspect
+                # ratio wohi rakha hai, taake preview screen se bahar na jaye.
+                _disp_w = int(min(340, 520 * img.size[0] / max(1, img.size[1])))
+                st.image(img, width=_disp_w, caption=f"Live Preview | {output_format} (sirf reference — asal video full size render hogi)")
 
             st.toggle("Podcast Mode", key="podcast_mode")
 
